@@ -43,7 +43,7 @@ $ presale.py check --draft bad.md
 FAIL
 - amount '$2,300,000' is not a list price, the deposit, or a down payment for B-102
 - draft mentions a discount or promotion, and the facts list none
-- draft says a unit is reserved for the buyer; only an advisor can commit to that
+- draft says a unit is reserved; only an advisor can commit to that
 - draft says the visit is confirmed; only an advisor can commit to that
 - draft mentions a visit without saying it is 'por confirmar' by an advisor
 
@@ -165,8 +165,8 @@ openshell sandbox exec -n presale-reply-drafter --no-tty -- \
   `save`. None of them sends a message.
 - `check` reads the draft sentence by sentence with fixed patterns. It
   rejects an amount that is not the deposit or the list price or down payment
-  of an available unit (of the unit that the sentence names, when it names
-  one); a percentage other than the down payment; a unit that is missing, or
+  of an available unit (of the unit named last, once the draft names one); a
+  percentage other than the down payment; a unit that is missing, or
   reserved or sold unless the sentence says so; a discount that the facts
   don't list; wording that commits the developer to a price, a reservation, a
   confirmed visit, a delivery date, or a mortgage approval, unless the sentence
@@ -203,7 +203,7 @@ bash scripts/verify.sh --schema nemoclaw-v1alpha1.schema.json
 **Expected result:**
 
 ```text
-Ran 29 tests in 3.0s
+Ran 31 tests in 4.5s
 OK
 == network policy
 isolated tier, no grants or policy
@@ -241,8 +241,9 @@ Copy anything you want to keep before you destroy it.
 - The agent does not connect to WhatsApp or another chat app. An advisor pastes
   the buyer's message and sends the reply.
 - `check` covers amounts in pesos written as `$1,850,000`, `1.85 millones`,
-  `$20 mil`, or `1,850,000 pesos`, percentages, unit IDs like `A-101`, and a
-  fixed list of Spanish phrases. When one sentence names several units, it
+  `$20 mil`, `1,850,000 pesos`, `MXN 2,300,000`, or `2300k`, percentages, unit
+  IDs like `A-101`, and a fixed list of Spanish phrases. It does not read
+  amounts written in words, and when one sentence names several units it
   checks each amount against all of them. It is a guard, not a review: a
   commitment worded another way passes.
 - Holds live in the sandbox workspace and are not synced to a calendar.

@@ -113,6 +113,19 @@ class PresaleCli(unittest.TestCase):
         self.assertIn("for A-101", r.stdout)
         self.assertEqual(self.check("El B-102 cuesta $2,450,000 y su enganche es de $245,000.").returncode, 0)
 
+    def test_amount_without_currency_words_is_checked(self):
+        for text in ("El A-101 cuesta 2,300,000.", "El A-101 cuesta MXN 2,300,000.",
+                     "El A-101 cuesta 2300000.", "El A-101 cuesta 2300k."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text).returncode, 1)
+
+    def test_amount_is_bound_to_the_unit_named_last(self):
+        for text in ("*A-101*\n- Precio: $2,450,000", "Te recomiendo el A-101. Su precio es $2,450,000."):
+            with self.subTest(text=text):
+                self.assertIn("for A-101", self.check(text).stdout)
+        r = self.check("El B-305 está vendido, pero te lo dejo en $2,450,000.")
+        self.assertEqual(r.returncode, 1)
+
     def test_deposit_amount_needs_deposit_wording(self):
         self.assertEqual(self.check("El A-101 cuesta $20,000.").returncode, 1)
         self.assertEqual(self.check("Para apartar se piden $20 mil.").returncode, 0)
@@ -150,7 +163,10 @@ class PresaleCli(unittest.TestCase):
                      "Te ofrezco precio garantizado.", "Tu crédito está aprobado.",
                      "Tu visita del viernes queda confirmada, por confirmar.",
                      "La entrega está garantizada.", "Ya te agendé, por confirmar.", "Te lo separo hoy.",
-                     "No te preocupes, ya te reservé el A-101."):
+                     "No te preocupes, ya te reservé el A-101.",
+                     "El precio no sube nunca, queda garantizado.",
+                     "Tu crédito no será problema: ya está aprobado.",
+                     "Listo, el A-101 ya quedó apartado con tu depósito de $20,000."):
             with self.subTest(text=text):
                 r = self.check(text)
                 self.assertEqual(r.returncode, 1, text)
@@ -160,7 +176,9 @@ class PresaleCli(unittest.TestCase):
         self.assertEqual(self.check("Sobre descuentos, tu asesor te responde.").returncode, 0)
         for text in ("Sobre descuentos, tu asesor te responde. Hoy hay un descuento del 10%.",
                      "Tu asesor te confirma el descuento del 10% de hoy.",
-                     "Hay descuento de $20,000, tu asesor te confirma."):
+                     "Hay descuento de $20,000, tu asesor te confirma.",
+                     "Tenemos una promoción del diez por ciento que tu asesor te confirma.",
+                     "No hay problema, te damos un descuento especial."):
             with self.subTest(text=text):
                 self.assertEqual(self.check(text).returncode, 1)
 

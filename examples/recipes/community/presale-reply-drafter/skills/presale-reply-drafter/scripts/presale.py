@@ -34,30 +34,33 @@ STATE_DIR = Path(os.environ.get("PRESALE_STATE_DIR") or "/sandbox/workspace/pres
 LEAD_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 # Phrases that commit the developer to something only an advisor can promise.
-# Compared without accents and in lowercase. A match preceded by "no" in the
-# same sentence ("no está confirmada") is a negation and does not count.
+# Compared without accents and in lowercase. Group 1 is the committing word; a
+# "no" right before it ("no está confirmada") makes the match a negation.
 COMMITMENTS = [
-    (re.compile(r"\bprecio\b[^.\n]{0,30}\b(?:garantizado|congelado|asegurado)\b"), "promises a guaranteed or frozen price"),
-    (re.compile(r"\b(?:queda|quedo|esta|ya esta) (?:apartad|reservad|separad)[oa] para (?:ti|usted)\b"), "says a unit is reserved for the buyer"),
-    (re.compile(r"\b(?:ya )?te (?:lo |la )?(?:aparto|aparte|separo|separe|reservo|reserve)\b"), "offers to reserve a unit"),
-    (re.compile(r"\b(?:cita|visita)\b[^.\n]{0,40}\b(?:confirmad[ao]|agendad[ao])\b"), "says the visit is confirmed"),
-    (re.compile(r"\bya te (?:agende|confirme)\b"), "says the visit is confirmed"),
-    (re.compile(r"\bentrega\b[^.\n]{0,30}\bgarantizad[ao]\b"), "promises a delivery date"),
-    (re.compile(r"\bcredito\b[^.\n]{0,30}\b(?:aprobado|asegurado|garantizado)\b"), "promises mortgage approval"),
+    (re.compile(r"\bprecio\b[^.\n]{0,40}\b(garantizad[oa]|congelad[oa]|asegurad[oa])\b"), "promises a guaranteed or frozen price"),
+    (re.compile(r"\b(?:te |le )?(?:queda|quedo|esta|estara)\s+(apartad[oa]|reservad[oa]|separad[oa])\b"), "says a unit is reserved"),
+    (re.compile(r"\b(?:ya )?te (?:lo |la )?(aparto|aparte|separo|separe|reservo|reserve|guardo|guarde)\b"), "offers to reserve a unit"),
+    (re.compile(r"\b(?:cita|visita)\b[^.\n]{0,40}\b(confirmad[ao]|agendad[ao])\b"), "says the visit is confirmed"),
+    (re.compile(r"\bya te (agende|confirme)\b"), "says the visit is confirmed"),
+    (re.compile(r"\bentrega\b[^.\n]{0,40}\b(garantizad[ao])\b"), "promises a delivery date"),
+    (re.compile(r"\bcredito\b[^.\n]{0,40}\b(aprobado|asegurado|garantizado)\b"), "promises mortgage approval"),
 ]
-NEGATION_RE = re.compile(r"\bno\b|\bnunca\b|\btodavia no\b")
+NEGATED_BEFORE_RE = re.compile(r"\bno\s+(?:\w+\s+)?$")
+RESERVED_RULE = 1  # index in COMMITMENTS of the "says a unit is reserved" rule
 DISCOUNT_RE = re.compile(r"\b(?:descuento|bonificacion|promocion)\w*")
-NO_DISCOUNT_RE = re.compile(r"\bno (?:hay|tenemos|manejamos|contamos con|existen?)\b[^.\n]*\b(?:descuento|bonificacion|promocion)")
-HANDOFF_RE = re.compile(r"\b(?:tu|su) asesor[a]? (?:te |le )?(?:responde|contesta|confirma|informa)")
+NO_DISCOUNT_RE = re.compile(r"\bno (?:hay|tenemos|manejamos|contamos con|existen?|ofrecemos)\b[^,;:\n]{0,30}\b(?:descuento|bonificacion|promocion)")
+HANDOFF_RE = re.compile(r"^\W*(?:sobre|acerca de|respecto a|en cuanto a)\b[^,]{0,30}\b(?:descuento|bonificacion|promocion)\w*\W+(?:tu|su) asesor[a]? (?:te |le )?(?:responde|contesta|confirma|informa)\w*\W*$")
 TENTATIVE_RE = re.compile(r"\bpor confirmar\b|\bpendiente de confirma")
 VISIT_RE = re.compile(r"\b(?:visita|cita|recorrido)\b")
 NOT_AVAILABLE_RE = re.compile(r"\b(?:vendid[oa]|se vendio|apartad[oa]|reservad[oa]|no esta disponible|ya no esta)\b")
 # Peso amounts: "$1,850,000", "$1.85 millones", "$20 mil", "1.85 millones",
-# "1,850,000 pesos", "20 mil pesos", "185000 mxn".
+# "1,850,000 pesos", "20 mil pesos", "MXN 2,300,000", "2300k", and bare numbers
+# with thousands separators or five or more digits.
 MONEY_RE = re.compile(
-    r"\$\s*(?P<a>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*(?P<sa>millones|millon|mil|mdp)\b)?"
-    r"|\b(?P<b>\d+(?:\.\d+)?)\s*(?P<sb>millones|millon|mdp)\b"
+    r"(?:\$|\bmxn)\s*(?P<a>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*(?P<sa>millones|millon|mil|mdp|k)\b)?"
+    r"|\b(?P<b>\d+(?:\.\d+)?)\s*(?P<sb>millones|millon|mdp|k)\b"
     r"|\b(?P<c>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<sc>mil\s+)?(?:pesos|mxn)\b"
+    r"|\b(?P<d>\d{1,3}(?:,\d{3})+|\d{5,})\b"
 )
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|por ciento)")
 UNIT_ID_RE = re.compile(r"\b([A-Z]-\d{2,3})\b")
@@ -107,21 +110,21 @@ def unit_amounts(dev, unit):
 
 
 def parse_amount(match):
-    for digits, scale in (("a", "sa"), ("b", "sb"), ("c", "sc")):
+    for digits, scale in (("a", "sa"), ("b", "sb"), ("c", "sc"), ("d", None)):
         if match.group(digits) is not None:
             value = float(match.group(digits).replace(",", ""))
-            scale = (match.group(scale) or "").strip()
+            scale = (match.group(scale) or "").strip() if scale else ""
             break
     if scale.startswith("millon") or scale == "mdp":
         value *= 1_000_000
-    elif scale == "mil":
+    elif scale in ("mil", "k"):
         value *= 1_000
     return round(value)
 
 
 def negated(sentence, match):
-    """True when "no" comes before a commitment within the same sentence."""
-    return bool(NEGATION_RE.search(sentence[max(0, match.start() - 6):match.end()]))
+    """True when "no" comes right before the committing word: "no está confirmada"."""
+    return bool(NEGATED_BEFORE_RE.search(sentence[:match.start(1)]))
 
 
 def check_text(text, dev):
@@ -131,38 +134,46 @@ def check_text(text, dev):
     available = {uid: u for uid, u in units.items() if u["status"] == "available"}
     any_unit_amount = set().union(*(unit_amounts(dev, u) for u in available.values()))
     allowed_pct = {float(dev["down_payment_percent"])}
+    current = []  # units named in the last sentence that named any; covers "Su precio..."
     for raw in SENTENCE_END_RE.split(text):
         sentence = fold(raw)
         named = sorted(set(UNIT_ID_RE.findall(raw)))
+        if named:
+            current = named
         for uid in named:
             if uid not in units:
                 findings.append(f"unit {uid} does not exist")
             elif units[uid]["status"] != "available" and not NOT_AVAILABLE_RE.search(sentence):
                 findings.append(f"unit {uid} is {units[uid]['status']}, not available")
-        # An amount must be the deposit or belong to an available unit. When the
-        # sentence names available units, it must belong to one of them.
-        named_available = [available[u] for u in named if u in available]
-        scope = (set().union(*(unit_amounts(dev, u) for u in named_available))
-                 if named_available else any_unit_amount)
+        # An amount must be the deposit or belong to an available unit. Once a
+        # draft names units, amounts must belong to the units named last.
+        scope = (set().union(set(), *(unit_amounts(dev, available[u]) for u in current if u in available))
+                 if current else any_unit_amount)
         for m in MONEY_RE.finditer(sentence):
             amount = parse_amount(m)
             deposit = amount == dev["reservation_deposit"] and DEPOSIT_WORDS_RE.search(sentence)
             if not deposit and amount not in scope:
-                where = " for " + ", ".join(u["id"] for u in named_available) if named_available else ""
+                where = " for " + ", ".join(current) if current else ""
                 findings.append(f"amount {m.group(0).strip()!r} is not a list price, the deposit, "
                                 f"or a down payment{where}")
         for m in PERCENT_RE.finditer(sentence):
             if float(m.group(1)) not in allowed_pct:
                 findings.append(f"percentage {m.group(0)!r} does not appear in the development facts")
-        for rule, why in COMMITMENTS:
+        for i, (rule, why) in enumerate(COMMITMENTS):
             m = rule.search(sentence)
-            if m and not negated(sentence, m):
-                findings.append(f"draft {why}; only an advisor can commit to that")
+            if not m or negated(sentence, m):
+                continue
+            # "El A-204 ya está reservado" states a fact about another buyer's unit.
+            if i == RESERVED_RULE:
+                before = re.findall(r"\b([a-z]-\d{2,3})\b", sentence[:m.start(1)])
+                if before and units.get(before[-1].upper(), {}).get("status") in ("reserved", "sold"):
+                    continue
+            findings.append(f"draft {why}; only an advisor can commit to that")
         if not dev.get("promotions") and DISCOUNT_RE.search(sentence):
-            # Allowed: saying there is none, or handing the question to the
-            # advisor in a sentence that names no amount or percentage.
-            handoff = HANDOFF_RE.search(sentence) and not re.search(r"\d", sentence)
-            if not (NO_DISCOUNT_RE.search(sentence) or handoff):
+            # Allowed: saying there is none ("no tenemos descuentos"), or a
+            # sentence that only hands the question to the advisor
+            # ("Sobre descuentos, tu asesor te responde.").
+            if not (NO_DISCOUNT_RE.search(sentence) or HANDOFF_RE.search(sentence)):
                 findings.append("draft mentions a discount or promotion, and the facts list none")
     folded = fold(text)
     if VISIT_RE.search(folded) and not TENTATIVE_RE.search(folded):
