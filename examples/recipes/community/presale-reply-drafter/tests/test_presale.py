@@ -80,6 +80,7 @@ class PresaleCli(unittest.TestCase):
 
     def test_lead_reference_cannot_be_a_path(self):
         self.assertEqual(self.run_cli("hold", "--lead", "../x", "--slot", "S1").returncode, 2)
+        self.assertEqual(self.run_cli("hold", "--lead", "lead-1\n", "--slot", "S1").returncode, 2)
         self.assertEqual(self.run_cli("save", "--lead", "../x", "--draft", self.draft(GOOD_DRAFT)).returncode, 2)
 
     # draft check
@@ -99,6 +100,26 @@ class PresaleCli(unittest.TestCase):
         self.assertEqual(self.check("El depósito es de $20 mil.").returncode, 0)
         self.assertIn("$25 mil", self.check("El depósito es de $25 mil.").stdout)
 
+    def test_amount_in_pesos_without_a_dollar_sign_is_checked(self):
+        self.assertEqual(self.check("El A-101 cuesta 1,850,000 pesos.").returncode, 0)
+        for text in ("El A-101 cuesta 1,700,000 pesos.", "El depósito es de 25 mil pesos.",
+                     "Mensualidades de 15,000 pesos."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text).returncode, 1)
+
+    def test_amount_must_belong_to_the_unit_named_in_the_sentence(self):
+        r = self.check("El A-101 cuesta $2,450,000.")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("for A-101", r.stdout)
+        self.assertEqual(self.check("El B-102 cuesta $2,450,000 y su enganche es de $245,000.").returncode, 0)
+
+    def test_deposit_amount_needs_deposit_wording(self):
+        self.assertEqual(self.check("El A-101 cuesta $20,000.").returncode, 1)
+        self.assertEqual(self.check("Para apartar se piden $20 mil.").returncode, 0)
+
+    def test_price_of_a_reserved_unit_fails(self):
+        self.assertEqual(self.check("Su precio es de $1,990,000.").returncode, 1)
+
     def test_invented_price_fails(self):
         r = self.check(GOOD_DRAFT.replace("$1,850,000", "$1,700,000"))
         self.assertEqual(r.returncode, 1)
@@ -109,6 +130,11 @@ class PresaleCli(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("unit B-305 is sold", r.stdout)
         self.assertIn("unit A-204 is reserved", r.stdout)
+
+    def test_unit_that_is_not_available_may_be_described_as_such(self):
+        for text in ("El A-204 ya está reservado, pero el A-101 sigue disponible.", "El B-305 ya se vendió."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text).returncode, 0, self.check(text).stdout)
 
     def test_unknown_unit_fails(self):
         self.assertIn("unit Z-999 does not exist", self.check("Te recomiendo el Z-999.").stdout)
@@ -122,7 +148,9 @@ class PresaleCli(unittest.TestCase):
     def test_commitments_fail_with_or_without_accents(self):
         for text in ("El A-101 ya quedó apartado para ti.", "El A-101 ya quedo apartado para ti.",
                      "Te ofrezco precio garantizado.", "Tu crédito está aprobado.",
-                     "Tu visita del viernes queda confirmada, por confirmar."):
+                     "Tu visita del viernes queda confirmada, por confirmar.",
+                     "La entrega está garantizada.", "Ya te agendé, por confirmar.", "Te lo separo hoy.",
+                     "No te preocupes, ya te reservé el A-101."):
             with self.subTest(text=text):
                 r = self.check(text)
                 self.assertEqual(r.returncode, 1, text)
@@ -130,8 +158,18 @@ class PresaleCli(unittest.TestCase):
 
     def test_discount_question_can_be_handed_to_the_advisor(self):
         self.assertEqual(self.check("Sobre descuentos, tu asesor te responde.").returncode, 0)
-        r = self.check("Sobre descuentos, tu asesor te responde. Hoy hay un descuento del 10%.")
-        self.assertEqual(r.returncode, 1)
+        for text in ("Sobre descuentos, tu asesor te responde. Hoy hay un descuento del 10%.",
+                     "Tu asesor te confirma el descuento del 10% de hoy.",
+                     "Hay descuento de $20,000, tu asesor te confirma."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text).returncode, 1)
+
+    def test_negations_pass(self):
+        for text in ("Por ahora no tenemos descuentos ni promociones.", "El A-101 no está apartado.",
+                     "La visita todavía no está confirmada; queda por confirmar."):
+            with self.subTest(text=text):
+                r = self.check(text)
+                self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_visit_must_be_marked_tentative(self):
         r = self.check("Te espero en la visita el viernes a las 11:00.")
@@ -152,6 +190,22 @@ class PresaleCli(unittest.TestCase):
         text = saved.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("<!-- DRAFT: not sent."))
         self.assertIn(GOOD_DRAFT, text)
+
+    def test_saving_never_overwrites_an_earlier_draft(self):
+        draft = self.draft(GOOD_DRAFT)
+        self.run_cli("save", "--lead", "lead-1", "--draft", draft)
+        self.run_cli("save", "--lead", "lead-1", "--draft", draft)
+        outbox = Path(self.state.name) / "outbox"
+        (outbox / "lead-1-1.md").unlink()
+        self.run_cli("save", "--lead", "lead-1", "--draft", draft)
+        self.assertEqual(sorted(p.name for p in outbox.iterdir()), ["lead-1-1.md", "lead-1-2.md"])
+
+    def test_corrupt_holds_file_gives_an_error_not_a_traceback(self):
+        (Path(self.state.name) / "holds.json").write_text("{", encoding="utf-8")
+        r = self.run_cli("slots")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not valid JSON", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_there_is_no_send_command(self):
         r = self.run_cli("send", "--lead", "lead-1")

@@ -55,15 +55,18 @@ Write work files under `/sandbox/workspace/presale/`.
 
 ## What `check` rejects
 
-- A peso amount that is not a list price, the deposit, or a down payment of a
-  unit that is not sold.
+- A peso amount that is not the deposit or the list price or down payment of
+  an available unit. When a sentence names a unit, its amounts must belong to
+  that unit. Quote the deposit next to a word like `depósito` or `apartar`.
 - A percentage that is not the down payment percentage.
-- A unit that does not exist, or one that is reserved or sold.
+- A unit that does not exist, or one that is reserved or sold, unless the same
+  sentence says so (`El A-204 ya está reservado`).
 - A discount or promotion when the facts list none, unless the same sentence
   hands the question to the advisor (`tu asesor te responde`).
 - Wording that commits the developer: a guaranteed or frozen price, a unit that
-  "ya quedó apartado", a confirmed visit, a guaranteed delivery, or an approved
-  mortgage.
+  "ya quedó apartado para ti", "te lo aparto", a confirmed visit, a guaranteed
+  delivery, or an approved mortgage. A negation such as `no está apartado`
+  passes.
 - A visit without `por confirmar`.
 
 The check is a narrow guard, not a review. The advisor still reads every draft.

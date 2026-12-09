@@ -31,28 +31,39 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("PRESALE_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 STATE_DIR = Path(os.environ.get("PRESALE_STATE_DIR") or "/sandbox/workspace/presale")
-LEAD_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+LEAD_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 # Phrases that commit the developer to something only an advisor can promise.
-# Compared without accents and in lowercase.
+# Compared without accents and in lowercase. A match preceded by "no" in the
+# same sentence ("no está confirmada") is a negation and does not count.
 COMMITMENTS = [
     (re.compile(r"\bprecio\b[^.\n]{0,30}\b(?:garantizado|congelado|asegurado)\b"), "promises a guaranteed or frozen price"),
-    (re.compile(r"\b(?:queda|quedo|esta|ya esta) apartad[oa]\b"), "says a unit is already reserved"),
-    (re.compile(r"\bte (?:lo|la) aparto\b"), "offers to reserve a unit"),
+    (re.compile(r"\b(?:queda|quedo|esta|ya esta) (?:apartad|reservad|separad)[oa] para (?:ti|usted)\b"), "says a unit is reserved for the buyer"),
+    (re.compile(r"\b(?:ya )?te (?:lo |la )?(?:aparto|aparte|separo|separe|reservo|reserve)\b"), "offers to reserve a unit"),
     (re.compile(r"\b(?:cita|visita)\b[^.\n]{0,40}\b(?:confirmad[ao]|agendad[ao])\b"), "says the visit is confirmed"),
-    (re.compile(r"\bentrega garantizada\b"), "promises a delivery date"),
+    (re.compile(r"\bya te (?:agende|confirme)\b"), "says the visit is confirmed"),
+    (re.compile(r"\bentrega\b[^.\n]{0,30}\bgarantizad[ao]\b"), "promises a delivery date"),
     (re.compile(r"\bcredito\b[^.\n]{0,30}\b(?:aprobado|asegurado|garantizado)\b"), "promises mortgage approval"),
 ]
+NEGATION_RE = re.compile(r"\bno\b|\bnunca\b|\btodavia no\b")
 DISCOUNT_RE = re.compile(r"\b(?:descuento|bonificacion|promocion)\w*")
+NO_DISCOUNT_RE = re.compile(r"\bno (?:hay|tenemos|manejamos|contamos con|existen?)\b[^.\n]*\b(?:descuento|bonificacion|promocion)")
 HANDOFF_RE = re.compile(r"\b(?:tu|su) asesor[a]? (?:te |le )?(?:responde|contesta|confirma|informa)")
 TENTATIVE_RE = re.compile(r"\bpor confirmar\b|\bpendiente de confirma")
 VISIT_RE = re.compile(r"\b(?:visita|cita|recorrido)\b")
+NOT_AVAILABLE_RE = re.compile(r"\b(?:vendid[oa]|se vendio|apartad[oa]|reservad[oa]|no esta disponible|ya no esta)\b")
+# Peso amounts: "$1,850,000", "$1.85 millones", "$20 mil", "1.85 millones",
+# "1,850,000 pesos", "20 mil pesos", "185000 mxn".
 MONEY_RE = re.compile(
-    r"\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*(millones|millon|mil|mdp)\b)?"
-    r"|\b(\d+(?:\.\d+)?)\s*(millones|millon|mdp)\b"
+    r"\$\s*(?P<a>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*(?P<sa>millones|millon|mil|mdp)\b)?"
+    r"|\b(?P<b>\d+(?:\.\d+)?)\s*(?P<sb>millones|millon|mdp)\b"
+    r"|\b(?P<c>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?P<sc>mil\s+)?(?:pesos|mxn)\b"
 )
 PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|por ciento)")
 UNIT_ID_RE = re.compile(r"\b([A-Z]-\d{2,3})\b")
+# A period ends a sentence unless it sits between digits, as in "1.85 millones".
+SENTENCE_END_RE = re.compile(r"(?:(?<!\d)\.|\.(?!\d)|[!?;\n])+")
+DEPOSIT_WORDS_RE = re.compile(r"\b(?:deposito|apartar\w*|apartado|reserva\w*)\b")
 
 
 def fold(text):
@@ -74,8 +85,11 @@ def read_holds():
     p = holds_path()
     if not p.exists():
         return []
-    with open(p, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        sys.exit(f"error: {p} is not valid JSON ({e}); fix or remove it")
 
 
 def write_json(path, data):
@@ -87,24 +101,17 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def allowed_amounts(dev):
-    """Peso amounts a draft may quote: list prices, the deposit, and each down payment."""
-    amounts = {dev["reservation_deposit"]}
-    for u in dev["units"]:
-        if u["status"] == "sold":
-            continue
-        amounts.add(u["list_price"])
-        amounts.add(round(u["list_price"] * dev["down_payment_percent"] / 100))
-    return amounts
+def unit_amounts(dev, unit):
+    """Peso amounts that belong to one unit: its list price and its down payment."""
+    return {unit["list_price"], round(unit["list_price"] * dev["down_payment_percent"] / 100)}
 
 
 def parse_amount(match):
-    digits, scale, digits2, scale2 = match.groups()
-    if digits2 is not None:
-        value, scale = float(digits2), scale2
-    else:
-        value = float(digits.replace(",", ""))
-    scale = scale or ""
+    for digits, scale in (("a", "sa"), ("b", "sb"), ("c", "sc")):
+        if match.group(digits) is not None:
+            value = float(match.group(digits).replace(",", ""))
+            scale = (match.group(scale) or "").strip()
+            break
     if scale.startswith("millon") or scale == "mdp":
         value *= 1_000_000
     elif scale == "mil":
@@ -112,37 +119,55 @@ def parse_amount(match):
     return round(value)
 
 
+def negated(sentence, match):
+    """True when "no" comes before a commitment within the same sentence."""
+    return bool(NEGATION_RE.search(sentence[max(0, match.start() - 6):match.end()]))
+
+
 def check_text(text, dev):
     """Return a list of findings. An empty list means the draft may be saved."""
     findings = []
-    folded = fold(text)
-    allowed = allowed_amounts(dev)
-    for m in MONEY_RE.finditer(folded):
-        amount = parse_amount(m)
-        if amount not in allowed:
-            findings.append(f"amount {m.group(0).strip()!r} is not a list price, the deposit, or a down payment")
-    allowed_pct = {float(dev["down_payment_percent"])}
-    for m in PERCENT_RE.finditer(folded):
-        if float(m.group(1)) not in allowed_pct:
-            findings.append(f"percentage {m.group(0)!r} does not appear in the development facts")
     units = {u["id"]: u for u in dev["units"]}
-    for uid in sorted(set(UNIT_ID_RE.findall(text))):
-        if uid not in units:
-            findings.append(f"unit {uid} does not exist")
-        elif units[uid]["status"] != "available":
-            findings.append(f"unit {uid} is {units[uid]['status']}, not available")
-    for rule, why in COMMITMENTS:
-        if rule.search(folded):
-            findings.append(f"draft {why}; only an advisor can commit to that")
-    if not dev.get("promotions"):
-        # A sentence may name a discount only to hand the question to the advisor.
-        for sentence in re.split(r"[.!?\n]+", folded):
-            if DISCOUNT_RE.search(sentence) and not HANDOFF_RE.search(sentence):
+    available = {uid: u for uid, u in units.items() if u["status"] == "available"}
+    any_unit_amount = set().union(*(unit_amounts(dev, u) for u in available.values()))
+    allowed_pct = {float(dev["down_payment_percent"])}
+    for raw in SENTENCE_END_RE.split(text):
+        sentence = fold(raw)
+        named = sorted(set(UNIT_ID_RE.findall(raw)))
+        for uid in named:
+            if uid not in units:
+                findings.append(f"unit {uid} does not exist")
+            elif units[uid]["status"] != "available" and not NOT_AVAILABLE_RE.search(sentence):
+                findings.append(f"unit {uid} is {units[uid]['status']}, not available")
+        # An amount must be the deposit or belong to an available unit. When the
+        # sentence names available units, it must belong to one of them.
+        named_available = [available[u] for u in named if u in available]
+        scope = (set().union(*(unit_amounts(dev, u) for u in named_available))
+                 if named_available else any_unit_amount)
+        for m in MONEY_RE.finditer(sentence):
+            amount = parse_amount(m)
+            deposit = amount == dev["reservation_deposit"] and DEPOSIT_WORDS_RE.search(sentence)
+            if not deposit and amount not in scope:
+                where = " for " + ", ".join(u["id"] for u in named_available) if named_available else ""
+                findings.append(f"amount {m.group(0).strip()!r} is not a list price, the deposit, "
+                                f"or a down payment{where}")
+        for m in PERCENT_RE.finditer(sentence):
+            if float(m.group(1)) not in allowed_pct:
+                findings.append(f"percentage {m.group(0)!r} does not appear in the development facts")
+        for rule, why in COMMITMENTS:
+            m = rule.search(sentence)
+            if m and not negated(sentence, m):
+                findings.append(f"draft {why}; only an advisor can commit to that")
+        if not dev.get("promotions") and DISCOUNT_RE.search(sentence):
+            # Allowed: saying there is none, or handing the question to the
+            # advisor in a sentence that names no amount or percentage.
+            handoff = HANDOFF_RE.search(sentence) and not re.search(r"\d", sentence)
+            if not (NO_DISCOUNT_RE.search(sentence) or handoff):
                 findings.append("draft mentions a discount or promotion, and the facts list none")
-                break
+    folded = fold(text)
     if VISIT_RE.search(folded) and not TENTATIVE_RE.search(folded):
         findings.append("draft mentions a visit without saying it is 'por confirmar' by an advisor")
-    return findings
+    return list(dict.fromkeys(findings))
 
 
 def cmd_facts(_args):
@@ -161,7 +186,7 @@ def cmd_slots(_args):
 
 
 def cmd_hold(args):
-    if not LEAD_RE.match(args.lead):
+    if not LEAD_RE.fullmatch(args.lead):
         print("error: lead must be 1-40 letters, digits, '-' or '_'", file=sys.stderr)
         return 2
     slots = {s["id"]: s for s in load("visit-slots.json")["slots"]}
@@ -203,7 +228,7 @@ def cmd_check(args):
 
 
 def cmd_save(args):
-    if not LEAD_RE.match(args.lead):
+    if not LEAD_RE.fullmatch(args.lead):
         print("error: lead must be 1-40 letters, digits, '-' or '_'", file=sys.stderr)
         return 2
     text = read_draft(args.draft)
@@ -215,9 +240,15 @@ def cmd_save(args):
         return 1
     outbox = STATE_DIR / "outbox"
     outbox.mkdir(parents=True, exist_ok=True)
-    n = len(list(outbox.glob(f"{args.lead}-*.md"))) + 1
-    dest = outbox / f"{args.lead}-{n}.md"
-    dest.write_text("<!-- DRAFT: not sent. An advisor reviews and sends it. -->\n" + text, encoding="utf-8")
+    n = 1
+    while True:
+        dest = outbox / f"{args.lead}-{n}.md"
+        try:
+            with open(dest, "x", encoding="utf-8") as f:
+                f.write("<!-- DRAFT: not sent. An advisor reviews and sends it. -->\n" + text)
+            break
+        except FileExistsError:
+            n += 1
     print(f"SAVED {dest}")
     return 0
 

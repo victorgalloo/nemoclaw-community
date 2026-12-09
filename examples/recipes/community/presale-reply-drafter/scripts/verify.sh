@@ -17,8 +17,10 @@ echo "== unit tests"
 
 echo "== network policy"
 grep -Eq '^ +tier: isolated$' nemoclaw.yaml || { echo "FAIL: network tier is not isolated"; exit 1; }
-if grep -Eq '^ +grants:' nemoclaw.yaml; then echo "FAIL: nemoclaw.yaml declares network grants"; exit 1; fi
-echo "isolated tier, no grants"
+if grep -Eq '^ +(grants|policy|policyRef):' nemoclaw.yaml; then
+  echo "FAIL: nemoclaw.yaml declares network grants or a policy"; exit 1
+fi
+echo "isolated tier, no grants or policy"
 
 if [[ -n "$schema" ]]; then
   echo "== schema"

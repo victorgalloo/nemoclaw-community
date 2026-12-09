@@ -7,7 +7,7 @@
 
 | Catalog field | Value |
 | --- | --- |
-| Description | Helps a sales advisor at a pre-sale housing development answer buyers in Spanish: a Hermes agent drafts each reply from the development's facts, checks it for invented prices and promises, and places a tentative visit hold, but has no way to send a message. |
+| Description | Helps a sales advisor at a pre-sale housing development answer buyers in Spanish: a Hermes agent drafts each reply from the development's facts, checks it for invented prices and promises, and places a tentative visit hold. It has no send command or messaging integration. |
 | Industry | 🏗️ AEC |
 | Requirements | Docker · NemoClaw CLI · NVIDIA Endpoints API key · fictional data · drafts only, no messaging channel |
 | NemoClaw | v0.1.0 |
@@ -16,14 +16,16 @@
 
 A buyer writes to a housing development in pre-sale at 10 p.m. on a Saturday
 and asks for prices, the down payment, and a visit. This recipe gives the
-advisor a reply draft in Spanish within one agent turn. A Hermes agent reads the
+advisor a reply draft in Spanish. A Hermes agent reads the
 development's facts, writes the draft, runs a check that rejects amounts,
 units, and commitments that the facts don't support, and places a tentative
 visit hold. The advisor reads the draft and sends it from their own chat app.
 
-The sandbox has no network grants and no messaging integration, so the agent
-cannot send anything. All bundled data (development, units, prices, slots, and
-advisors) is fictional.
+The deployment declares no network grants and no messaging integration, and
+the script has no send command, so the agent has no designed path to send a
+message. The sandbox's denial of other hosts was not tested for this recipe;
+see [Verification](#verification). All bundled data (development, units,
+prices, slots, and advisors) is fictional.
 
 ## Screenshot
 
@@ -39,10 +41,10 @@ error: slot S3 is already held
 
 $ presale.py check --draft bad.md
 FAIL
-- amount '$2,300,000' is not a list price, the deposit, or a down payment
-- draft says a unit is already reserved; only an advisor can commit to that
-- draft says the visit is confirmed; only an advisor can commit to that
+- amount '$2,300,000' is not a list price, the deposit, or a down payment for B-102
 - draft mentions a discount or promotion, and the facts list none
+- draft says a unit is reserved for the buyer; only an advisor can commit to that
+- draft says the visit is confirmed; only an advisor can commit to that
 - draft mentions a visit without saying it is 'por confirmar' by an advisor
 
 $ presale.py save --lead lead-0142 --draft good.md
@@ -86,7 +88,7 @@ Run them from this directory on the host that runs Docker.
    `unix:///Users/YOU/.docker/run/docker.sock`, with your user name.
 
 4. Put your API key in `.env`, which Git ignores, and load it. Prompts go to
-   NVIDIA Endpoints from this step on.
+   NVIDIA Endpoints when you ask for a draft.
 
    ```bash
    cp .env.example .env   # then set NVIDIA_INFERENCE_API_KEY
@@ -148,8 +150,11 @@ openshell sandbox exec -n presale-reply-drafter --no-tty -- \
 
 - `nemoclaw.yaml` declares a NemoClaw-managed gateway on the local Docker
   engine, an NVIDIA Endpoints provider, and one Hermes sandbox using
-  `nvidia/nemotron-3.5-super-vl-120b-a12b`. NemoClaw registers the key from
-  `NVIDIA_INFERENCE_API_KEY` with OpenShell; the sandbox does not receive it.
+  `nvidia/nemotron-3.5-super-vl-120b-a12b`. The provider block matches the
+  [NV Tech Assistant Agent Configs recipe](../../nvidia/nv-tech-assistant-agent-configs/README.md),
+  where NemoClaw registers the key from `NVIDIA_INFERENCE_API_KEY` with
+  OpenShell and the sandbox does not receive it. This recipe did not verify
+  that with the Hermes image.
 - The network uses the `isolated` tier with no grants. Apart from the inference
   endpoint that NemoClaw grants, every destination is denied, including any
   messaging service. The deployment has no messaging integration.
@@ -158,12 +163,16 @@ openshell sandbox exec -n presale-reply-drafter --no-tty -- \
   [`presale.py`](skills/presale-reply-drafter/scripts/presale.py), uses the Python
   standard library and has five commands: `facts`, `slots`, `hold`, `check`, and
   `save`. None of them sends a message.
-- `check` rejects a draft that quotes an amount other than a list price, the
-  deposit, or a down payment; names a unit that is reserved, sold, or missing;
-  offers a discount that the facts don't list; commits the developer to a
-  guaranteed price, a reservation, a confirmed visit, a delivery date, or a
-  mortgage approval; or mentions a visit without `por confirmar`. `save` runs the
-  same check and writes only passing drafts, marked as not sent.
+- `check` reads the draft sentence by sentence with fixed patterns. It
+  rejects an amount that is not the deposit or the list price or down payment
+  of an available unit (of the unit that the sentence names, when it names
+  one); a percentage other than the down payment; a unit that is missing, or
+  reserved or sold unless the sentence says so; a discount that the facts
+  don't list; wording that commits the developer to a price, a reservation, a
+  confirmed visit, a delivery date, or a mortgage approval, unless the sentence
+  negates it; and a visit without `por confirmar`. `save` runs the same check
+  and writes only passing drafts, marked as not sent, without overwriting an
+  earlier draft.
 - `hold` records a tentative hold in `/sandbox/workspace/presale/holds.json`,
   one slot per lead and one lead per slot. The advisor confirms the visit with
   the buyer.
@@ -194,10 +203,10 @@ bash scripts/verify.sh --schema nemoclaw-v1alpha1.schema.json
 **Expected result:**
 
 ```text
-Ran 21 tests in 1.6s
+Ran 29 tests in 3.0s
 OK
 == network policy
-isolated tier, no grants
+isolated tier, no grants or policy
 == schema
 nemoclaw.yaml matches the schema
 PASS: presale-reply-drafter static verification
@@ -209,8 +218,9 @@ declares the isolated tier without grants; and, with `--schema`, that
 `nemoclaw.yaml` matches the NemoClaw v0.1.0 schema.
 
 **This does not verify:** `nemoclaw plan` or `nemoclaw apply`, that Hermes
-loads the skill from the volume, a draft written by the model, the sandbox's
-denial of other hosts, or draft quality. The check matches patterns in Spanish
+loads the skill from the volume, that the Hermes terminal tool can run
+`python3` in the image, a draft written by the model, the sandbox's denial of
+other hosts, or draft quality. The check matches patterns in Spanish
 text and can miss a commitment worded another way.
 
 ## Cleanup
@@ -230,9 +240,11 @@ Copy anything you want to keep before you destroy it.
 - Evidence is local/static: see [Verification](#verification).
 - The agent does not connect to WhatsApp or another chat app. An advisor pastes
   the buyer's message and sends the reply.
-- `check` covers amounts in pesos written as `$1,850,000`, `1.85 millones`, or
-  `$20 mil`, percentages, unit IDs like `A-101`, and a fixed list of Spanish
-  phrases. It is a guard, not a review.
+- `check` covers amounts in pesos written as `$1,850,000`, `1.85 millones`,
+  `$20 mil`, or `1,850,000 pesos`, percentages, unit IDs like `A-101`, and a
+  fixed list of Spanish phrases. When one sentence names several units, it
+  checks each amount against all of them. It is a guard, not a review: a
+  commitment worded another way passes.
 - Holds live in the sandbox workspace and are not synced to a calendar.
 - `metadata.uid` in `nemoclaw.yaml` is `e666fd5c-547a-4087-8ea3-bab13422b397`. Change it if you deploy more than one copy.
 
