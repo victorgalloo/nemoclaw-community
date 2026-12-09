@@ -46,6 +46,7 @@ COMMITMENTS = [
     (re.compile(r"\bcredito\b[^.\n]{0,40}\b(aprobado|asegurado|garantizado)\b"), "promises mortgage approval"),
 ]
 NEGATED_BEFORE_RE = re.compile(r"\bno\s+(?:\w+\s+)?$")
+NEGATED_STATUS_RE = re.compile(r"\bno\s+(?:\w+\s+){0,3}$")  # "no se ha vendido", "no lo hemos vendido"
 RESERVED_RULE = 1  # index in COMMITMENTS of the "says a unit is reserved" rule
 DISCOUNT_RE = re.compile(r"\b(?:descuento|bonificacion|promocion)\w*")
 NO_DISCOUNT_RE = re.compile(r"\bno (?:hay|tenemos|manejamos|contamos con|existen?|ofrecemos)\b[^,;:\n]{0,30}\b(?:descuento|bonificacion|promocion)")
@@ -129,7 +130,7 @@ def negated(sentence, match):
 
 def says_unavailable(sentence):
     """True when the sentence says a unit is not available: "ya se vendió", but not "no está vendido"."""
-    return any(m.group(0).startswith("no ") or not NEGATED_BEFORE_RE.search(sentence[:m.start()])
+    return any(m.group(0).startswith("no ") or not NEGATED_STATUS_RE.search(sentence[:m.start()])
                for m in NOT_AVAILABLE_RE.finditer(sentence))
 
 

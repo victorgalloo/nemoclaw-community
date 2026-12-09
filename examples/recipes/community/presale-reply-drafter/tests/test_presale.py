@@ -150,7 +150,9 @@ class PresaleCli(unittest.TestCase):
                 self.assertEqual(self.check(text).returncode, 0, self.check(text).stdout)
 
     def test_negated_status_word_does_not_excuse_a_sold_unit(self):
-        for text in ("El B-305 no está vendido y te encantará.", "El A-204 ya no está reservado y lo puedes comprar."):
+        for text in ("El B-305 no está vendido y te encantará.", "El A-204 ya no está reservado y lo puedes comprar.",
+                     "El B-305 no se ha vendido y está disponible para ti.", "El B-305 no lo hemos vendido.",
+                     "El A-204 no ha sido reservado."):
             with self.subTest(text=text):
                 self.assertEqual(self.check(text).returncode, 1, self.check(text).stdout)
 
