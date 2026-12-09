@@ -1,0 +1,21 @@
+{
+  "_comment": "Fictional data. Every name, unit, price, and date in this file is invented for the example.",
+  "name": "Residencial Los Fresnos (ficticio)",
+  "city": "Ciudad Ejemplo",
+  "currency": "MXN",
+  "stage": "Preventa, etapa 1",
+  "estimated_delivery": "diciembre de 2027",
+  "showroom": "Av. Ejemplo 100, Ciudad Ejemplo",
+  "showroom_hours": "lunes a sábado de 10:00 a 18:00",
+  "reservation_deposit": 20000,
+  "down_payment_percent": 10,
+  "financing": ["crédito bancario", "Infonavit", "Fovissste", "recursos propios"],
+  "promotions": [],
+  "units": [
+    {"id": "A-101", "type": "Departamento", "bedrooms": 2, "area_m2": 68, "list_price": 1850000, "status": "available"},
+    {"id": "A-204", "type": "Departamento", "bedrooms": 2, "area_m2": 74, "list_price": 1990000, "status": "reserved"},
+    {"id": "B-102", "type": "Departamento", "bedrooms": 3, "area_m2": 92, "list_price": 2450000, "status": "available"},
+    {"id": "B-305", "type": "Departamento", "bedrooms": 3, "area_m2": 96, "list_price": 2590000, "status": "sold"},
+    {"id": "C-01", "type": "Casa", "bedrooms": 3, "area_m2": 128, "list_price": 3150000, "status": "available"}
+  ]
+}

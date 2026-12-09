@@ -218,9 +218,10 @@ class ExampleStackFactsTests(unittest.TestCase):
                     # NeMo Helix) and Enterprise Assistant.
                     "unconfirmed": 16,
                     "unpinned": 13,
-                    # Includes the Local-Only Workspace Assistant, whose
-                    # digest-pinned sandbox image has no established harness version.
-                    "unknown": 2,
+                    # Includes the Local-Only Workspace Assistant and the
+                    # Spanish Pre-Sale Housing Reply Drafter, whose digest-pinned
+                    # sandbox images have no established harness version.
+                    "unknown": 3,
                     "not-applicable": 1,
                 }
             ),

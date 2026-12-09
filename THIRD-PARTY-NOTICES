@@ -15,6 +15,10 @@ Image: ghcr.io/nvidia/nemoclaw/openclaw-sandbox
 License: See the image source and included notices
 URL: https://github.com/NVIDIA/NemoClaw
 
+Image: ghcr.io/nvidia/nemoclaw/v1/hermes
+License: See the image source and included notices
+URL: https://github.com/NVIDIA/NemoClaw
+
 Image: python:3.12-slim
 License: Python Software Foundation License and Debian component licenses
 URL: https://hub.docker.com/_/python

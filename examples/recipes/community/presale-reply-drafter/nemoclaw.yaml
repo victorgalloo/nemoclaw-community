@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# yaml-language-server: $schema=https://raw.githubusercontent.com/NVIDIA/NemoClaw/v0.1.0/schemas/nemoclaw-v1alpha1.schema.json
+
+# Pre-sale reply drafter on NemoClaw v0.1.0: one Hermes agent on a managed
+# local Docker gateway, NVIDIA Endpoints inference, the isolated network tier
+# with no grants, and the skill on a read-only Docker volume. The sandbox has
+# no route to a messaging service, so the agent can draft replies but cannot
+# send them.
+
+apiVersion: nemoclaw.nvidia.com/v1alpha1
+kind: NemoClawConfig
+metadata:
+  name: presale-reply-drafter
+  uid: e666fd5c-547a-4087-8ea3-bab13422b397
+spec:
+  gateway:
+    management: managed
+    target:
+      docker:
+        port: 17673
+        # Docker Desktop on macOS: unix:///Users/YOU/.docker/run/docker.sock
+        engine: unix:///var/run/docker.sock
+        networkCIDR: 172.30.193.0/24
+    config:
+      openshell.drivers.docker:
+        # Lets the sandbox mount the skill volume.
+        allow_driver_config: true
+  inferenceProviders:
+    nvidia:
+      provider: openai
+      api: openai-completions
+      endpoint: https://integrate.api.nvidia.com/v1
+      credential:
+        env: NVIDIA_INFERENCE_API_KEY
+  sandboxes:
+    presale-reply-drafter:
+      image:
+        # The Hermes agent image that NemoClaw v0.1.0 lists.
+        ref: ghcr.io/nvidia/nemoclaw/v1/hermes@sha256:afc4eef5866e2d717fd9a2e7d2d28368b8adde107770af030f9863140a1a2359
+      driverConfig:
+        docker:
+          mounts:
+            - type: volume
+              source: presale-reply-drafter-skills
+              target: /sandbox/skills
+              read_only: true
+      network:
+        # No grants: apart from the inference endpoint that NemoClaw grants,
+        # every destination is denied, including messaging services.
+        tier: isolated
+      harness:
+        kind: nvidia.fabric.hermes
+        runtime:
+          timeout_seconds: 300
+      agent:
+        name: main
+        skills:
+          directories:
+            - folder: /sandbox/skills
+          duplicates: reject
+        inference:
+          routes:
+            - name: primary
+              providerRef: nvidia
+              overrides:
+                model: nvidia/nemotron-3.5-super-vl-120b-a12b
+                maxTokens: 16384

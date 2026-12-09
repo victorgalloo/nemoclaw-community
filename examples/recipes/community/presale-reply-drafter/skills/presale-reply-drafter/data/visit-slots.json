@@ -1,0 +1,9 @@
+{
+  "_comment": "Fictional showroom visit slots for the example. Advisor names are placeholders.",
+  "slots": [
+    {"id": "S1", "start": "2027-01-15T11:00", "advisor": "Asesora A"},
+    {"id": "S2", "start": "2027-01-15T16:00", "advisor": "Asesor B"},
+    {"id": "S3", "start": "2027-01-16T10:30", "advisor": "Asesora A"},
+    {"id": "S4", "start": "2027-01-16T12:00", "advisor": "Asesor B"}
+  ]
+}
