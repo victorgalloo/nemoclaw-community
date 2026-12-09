@@ -56,7 +56,7 @@ SAVED state/outbox/lead-0142-1.md
 | Question | Answer |
 | --- | --- |
 | Category | Community Recipe |
-| Contributor or provenance | Víctor Jiménez Gallo ([@victorgalloo](https://github.com/victorgalloo)), Omona. |
+| Contributor or provenance | Víctor Jiménez Gallo ([@victorgalloo](https://github.com/victorgalloo)) |
 | Use this when | Advisors at a housing development answer buyer messages in Spanish and you want an agent to draft replies that a person sends. |
 | You will get | One Hermes sandbox that drafts replies from a facts file, rejects drafts with unsupported prices, units, or commitments, and records tentative visit holds in its workspace. |
 | Runs on | A host with Docker. |
@@ -70,9 +70,10 @@ SAVED state/outbox/lead-0142-1.md
 
 ## Quickstart
 
-Nobody has run these steps for this recipe yet. They follow the
+Nobody has run these steps for this recipe yet. They adapt the
 [NV Tech Assistant Agent Configs recipe](../../nvidia/nv-tech-assistant-agent-configs/README.md),
-which was verified live, with the Hermes image that NemoClaw v0.1.0 lists.
+which was verified live with NemoClaw v0.1.0-rc.4 and its OpenClaw image, to
+NemoClaw v0.1.0 and the Hermes image that v0.1.0 lists.
 Run them from this directory on the host that runs Docker.
 
 1. Install the NemoClaw v0.1.0 CLI and put it on `PATH`, following
@@ -203,7 +204,7 @@ bash scripts/verify.sh --schema nemoclaw-v1alpha1.schema.json
 **Expected result:**
 
 ```text
-Ran 31 tests in 4.5s
+Ran 32 tests in 4.5s
 OK
 == network policy
 isolated tier, no grants or policy
@@ -234,6 +235,10 @@ docker volume rm presale-reply-drafter-skills
 
 The sandbox workspace, including drafts and holds, is deleted with the sandbox.
 Copy anything you want to keep before you destroy it.
+
+Destroy retains the gateway's storage and the `.nemoclaw` state directory. To
+remove them, see
+[Removing Retained Resources](https://github.com/NVIDIA/NemoClaw/blob/v0.1.0/docs/build-deploy/usage.md#removing-retained-resources).
 
 ## Known Limitations
 

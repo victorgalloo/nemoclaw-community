@@ -52,7 +52,7 @@ NO_DISCOUNT_RE = re.compile(r"\bno (?:hay|tenemos|manejamos|contamos con|existen
 HANDOFF_RE = re.compile(r"^\W*(?:sobre|acerca de|respecto a|en cuanto a)\b[^,]{0,30}\b(?:descuento|bonificacion|promocion)\w*\W+(?:tu|su) asesor[a]? (?:te |le )?(?:responde|contesta|confirma|informa)\w*\W*$")
 TENTATIVE_RE = re.compile(r"\bpor confirmar\b|\bpendiente de confirma")
 VISIT_RE = re.compile(r"\b(?:visita|cita|recorrido)\b")
-NOT_AVAILABLE_RE = re.compile(r"\b(?:vendid[oa]|se vendio|apartad[oa]|reservad[oa]|no esta disponible|ya no esta)\b")
+NOT_AVAILABLE_RE = re.compile(r"\b(?:vendid[oa]|se vendio|apartad[oa]|reservad[oa])\b|\bno esta disponible\b")
 # Peso amounts: "$1,850,000", "$1.85 millones", "$20 mil", "1.85 millones",
 # "1,850,000 pesos", "20 mil pesos", "MXN 2,300,000", "2300k", and bare numbers
 # with thousands separators or five or more digits.
@@ -127,6 +127,12 @@ def negated(sentence, match):
     return bool(NEGATED_BEFORE_RE.search(sentence[:match.start(1)]))
 
 
+def says_unavailable(sentence):
+    """True when the sentence says a unit is not available: "ya se vendió", but not "no está vendido"."""
+    return any(m.group(0).startswith("no ") or not NEGATED_BEFORE_RE.search(sentence[:m.start()])
+               for m in NOT_AVAILABLE_RE.finditer(sentence))
+
+
 def check_text(text, dev):
     """Return a list of findings. An empty list means the draft may be saved."""
     findings = []
@@ -143,7 +149,7 @@ def check_text(text, dev):
         for uid in named:
             if uid not in units:
                 findings.append(f"unit {uid} does not exist")
-            elif units[uid]["status"] != "available" and not NOT_AVAILABLE_RE.search(sentence):
+            elif units[uid]["status"] != "available" and not says_unavailable(sentence):
                 findings.append(f"unit {uid} is {units[uid]['status']}, not available")
         # An amount must be the deposit or belong to an available unit. Once a
         # draft names units, amounts must belong to the units named last.

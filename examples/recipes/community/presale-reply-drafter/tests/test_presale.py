@@ -13,7 +13,7 @@ from pathlib import Path
 RECIPE = Path(__file__).resolve().parent.parent
 SCRIPT = RECIPE / "skills" / "presale-reply-drafter" / "scripts" / "presale.py"
 
-GOOD_DRAFT = """Hola, gracias por escribir a Residencial Los Fresnos.
+GOOD_DRAFT = """Hola, gracias por escribir a Residencial Ejemplo.
 El departamento A-101 tiene 2 recámaras y 68 m2. Su precio de lista es de $1,850,000.
 Para apartarlo se pide un depósito de $20,000 y el enganche es del 10% ($185,000).
 Te propongo una visita el viernes 15 de enero a las 11:00, por confirmar con tu asesora.
@@ -148,6 +148,11 @@ class PresaleCli(unittest.TestCase):
         for text in ("El A-204 ya está reservado, pero el A-101 sigue disponible.", "El B-305 ya se vendió."):
             with self.subTest(text=text):
                 self.assertEqual(self.check(text).returncode, 0, self.check(text).stdout)
+
+    def test_negated_status_word_does_not_excuse_a_sold_unit(self):
+        for text in ("El B-305 no está vendido y te encantará.", "El A-204 ya no está reservado y lo puedes comprar."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text).returncode, 1, self.check(text).stdout)
 
     def test_unknown_unit_fails(self):
         self.assertIn("unit Z-999 does not exist", self.check("Te recomiendo el Z-999.").stdout)
